@@ -13,16 +13,6 @@ def render_app_info_expander():
         """
     )
 
-def render_app_info_expander_simple():
-    """Render simplified application information expander for scripts without external search"""
-    return st.expander("ℹ️ About DocuChat AI").markdown(
-        """
-        - This app allows you to upload a research document (in PDF format) and ask questions about its content.
-        - The AI assistant will help you find answers to your questions based on the document content.
-        - Choose an AI model from the sidebar and upload a PDF document to get started!
-        """
-    )
-
 def render_developer_flow_expander():
     """Render the developer execution flow expander"""
     return st.expander("🔧 Application Execution Flow (For Developers)").markdown(
@@ -188,7 +178,7 @@ def display_chat_history():
                         st.markdown(f"   - Chunks used: {chunks}")
                         st.markdown("---")
 
-def render_status_message(message_type, message, is_new_doc=False, model_name="", mode_info=""):
+def render_status_message(message_type, message, model_name="", mode_info=""):
     """Render standardized status messages"""
     full_message = f"{message} (using {model_name} - {mode_info})" if model_name and mode_info else message
     

@@ -140,19 +140,6 @@ def chunk_documents(raw_documents, chunk_size: int = DEFAULT_CHUNK_SIZE,
     return chunks
 
 
-def format_docs(docs) -> str:
-    """
-    Format retrieved documents into a single context string
-    
-    Args:
-        docs: List of documents to format
-        
-    Returns:
-        str: Formatted context string
-    """
-    return "\n\n".join([doc.page_content for doc in docs])
-
-
 def format_docs_with_metadata(docs: List[Document]) -> tuple[str, List[Dict[str, Any]]]:
     """
     Format retrieved documents into a context string with metadata tracking

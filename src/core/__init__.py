@@ -4,7 +4,6 @@ from .document_processor import (
     save_uploaded_file,
     load_pdf_documents,
     chunk_documents,
-    format_docs,
     format_docs_with_metadata,
     get_unique_sources
 )
@@ -24,7 +23,6 @@ __all__ = [
     'save_uploaded_file',
     'load_pdf_documents',
     'chunk_documents',
-    'format_docs',
     'format_docs_with_metadata',
     'get_unique_sources',
     'ChromaVectorStore',

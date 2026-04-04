@@ -2,7 +2,6 @@
 
 from .ui_components import (
     render_app_info_expander,
-    render_app_info_expander_simple,
     render_developer_flow_expander,
     render_inmemory_flow_expander,
     render_deepseek_flow_expander,
@@ -17,7 +16,6 @@ from .ui_components import (
 
 __all__ = [
     'render_app_info_expander',
-    'render_app_info_expander_simple',
     'render_developer_flow_expander',
     'render_inmemory_flow_expander',
     'render_deepseek_flow_expander',
