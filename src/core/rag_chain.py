@@ -184,30 +184,67 @@ def generate_enhanced_answer(user_query: str, rag_chain, language_model,
 
 def format_sources_for_display(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
-    Format sources for display in the UI
+    Format sources for display in the UI with chunk content
     
     Args:
-        sources: Raw sources from document retrieval
+        sources: Raw sources from document retrieval (list of chunks with content and metadata)
         
     Returns:
-        List of formatted source information
+        List of formatted source information with chunks
     """
     if not sources:
         return []
     
-    # Get unique source files with their information
-    unique_sources = get_unique_sources(sources)
-    
-    # Format each source for display
-    formatted = []
-    for source_info in unique_sources:
-        formatted.append({
-            "filename": source_info["filename"],
-            "file_type": source_info.get("file_type", "Document"),
-            "pages": source_info.get("pages", []),
-            "page_range": source_info.get("page_range", "N/A"),
-            "sections": source_info.get("sections", ""),
-            "chunks_used": source_info.get("chunks_used", source_info.get("chunk_count", 0))
+    # Group chunks by filename
+    file_chunks = {}
+    for source in sources:
+        metadata = source.get("metadata", {})
+        filename = metadata.get("filename", "Unknown file")
+        
+        if filename not in file_chunks:
+            file_chunks[filename] = {
+                "chunks": [],
+                "file_type": metadata.get("file_type", "Document"),
+                "pages": set(),
+                "sections": set()
+            }
+        
+        # Add chunk with its content and metadata
+        file_chunks[filename]["chunks"].append({
+            "chunk_number": source.get("chunk_number", len(file_chunks[filename]["chunks"])),
+            "content": source.get("content", ""),
+            "page_number": metadata.get("page_number"),
+            "section_number": metadata.get("section_number"),
+            "chunk_index": metadata.get("chunk_index"),
+            "total_chunks": metadata.get("total_chunks")
         })
+        
+        # Track pages and sections
+        if metadata.get("page_number"):
+            file_chunks[filename]["pages"].add(metadata["page_number"])
+        if metadata.get("section_number"):
+            file_chunks[filename]["sections"].add(metadata["section_number"])
+    
+    # Format each source file with its chunks
+    formatted = []
+    for filename, data in file_chunks.items():
+        source_data = {
+            "filename": filename,
+            "file_type": data["file_type"],
+            "chunks_used": len(data["chunks"]),
+            "chunks": data["chunks"]  # Include individual chunks with content
+        }
+        
+        # Add page range if available
+        if data["pages"]:
+            pages = sorted(data["pages"])
+            source_data["page_range"] = f"Pages {min(pages)}-{max(pages)}"
+        
+        # Add sections if available
+        if data["sections"]:
+            sections = sorted(data["sections"])
+            source_data["sections"] = f"Sections {min(sections)}-{max(sections)}"
+        
+        formatted.append(source_data)
     
     return formatted

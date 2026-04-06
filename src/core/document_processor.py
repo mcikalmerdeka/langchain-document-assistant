@@ -3,13 +3,13 @@ Document processing utilities for loading, chunking, and formatting documents
 Supports PDF, Word (DOCX/DOC), and Image files with OCR
 """
 import os
+import io
 from datetime import datetime
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Union
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document
 from config.settings import (
-    DOCUMENT_STORAGE_PATH, 
     DEFAULT_CHUNK_SIZE, 
     DEFAULT_CHUNK_OVERLAP,
     SUPPORTED_FILE_TYPES
@@ -36,22 +36,278 @@ def get_file_type(file_path: str) -> str:
 
 def save_uploaded_file(uploaded_file) -> str:
     """
-    Save the uploaded file to storage
+    DEPRECATED: This function is kept for backwards compatibility but should not be used.
+    Files are now processed in memory. Use load_documents_from_memory instead.
+    """
+    logger.warning("save_uploaded_file() is deprecated. Use in-memory processing instead.")
+    raise NotImplementedError(
+        "File saving to disk has been removed. "
+        "Use load_documents_from_memory() for in-memory document processing."
+    )
+
+
+def extract_metadata_from_uploaded_file(uploaded_file, file_type: str) -> Dict[str, Any]:
+    """
+    Extract metadata from an uploaded file object
     
     Args:
         uploaded_file: Streamlit uploaded file object
+        file_type: Type of file (pdf, word, image)
         
     Returns:
-        str: Path to the saved file
+        Dictionary containing file metadata
     """
-    file_path = os.path.join(DOCUMENT_STORAGE_PATH, uploaded_file.name)
-    os.makedirs(DOCUMENT_STORAGE_PATH, exist_ok=True)
+    return {
+        "source": uploaded_file.name,
+        "filename": uploaded_file.name,
+        "file_size_bytes": len(uploaded_file.getvalue()),
+        "uploaded_at": datetime.now().isoformat(),
+        "file_type": file_type.upper()
+    }
+
+
+def load_pdf_from_memory(uploaded_file) -> List[Document]:
+    """
+    Load PDF document from uploaded file buffer (in-memory)
     
-    logger.info(f"Saving uploaded file: {uploaded_file.name} to {file_path}")
-    with open(file_path, "wb") as file:
-        file.write(uploaded_file.getbuffer())
-    logger.info(f"Successfully saved file: {file_path}")
-    return file_path
+    Args:
+        uploaded_file: Streamlit uploaded file object with getbuffer() method
+        
+    Returns:
+        List of loaded documents with metadata
+        
+    Raises:
+        ValueError: If no content could be loaded from the PDF
+    """
+    logger.info(f"Loading PDF document from memory: {uploaded_file.name}")
+    
+    try:
+        from langchain_community.document_loaders import PyMuPDFLoader
+        import tempfile
+        
+        # Write to temporary file for PyMuPDFLoader (it requires a file path)
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf') as tmp_file:
+            tmp_file.write(uploaded_file.getbuffer())
+            tmp_path = tmp_file.name
+        
+        try:
+            document_loader = PyMuPDFLoader(tmp_path)
+            docs = document_loader.load()
+            
+            if not docs:
+                logger.error(f"Failed to load any content from PDF: {uploaded_file.name}")
+                raise ValueError(f"Failed to load any content from PDF: {uploaded_file.name}")
+            
+            logger.info(f"Loaded {len(docs)} pages from PDF: {uploaded_file.name}")
+            
+            # Extract file-level metadata
+            file_metadata = extract_metadata_from_uploaded_file(uploaded_file, "pdf")
+            
+            # Enrich each document with metadata
+            for doc in docs:
+                doc.metadata.update(file_metadata)
+                doc.metadata["page_number"] = doc.metadata.get("page", 0) + 1
+            
+            logger.info(f"Successfully enriched {len(docs)} documents with metadata")
+            return docs
+        finally:
+            # Clean up temporary file
+            try:
+                os.unlink(tmp_path)
+            except Exception as e:
+                logger.warning(f"Failed to delete temporary file {tmp_path}: {e}")
+    
+    except Exception as e:
+        logger.error(f"Failed to load PDF from memory: {uploaded_file.name}, Error: {str(e)}")
+        raise ValueError(f"Failed to load PDF: {str(e)}")
+
+
+def load_word_from_memory(uploaded_file) -> List[Document]:
+    """
+    Load Word document from uploaded file buffer (in-memory)
+    
+    Args:
+        uploaded_file: Streamlit uploaded file object with getbuffer() method
+        
+    Returns:
+        List of loaded documents with metadata
+        
+    Raises:
+        ValueError: If no content could be loaded from the document
+        ImportError: If required dependencies are not installed
+    """
+    logger.info(f"Loading Word document from memory: {uploaded_file.name}")
+    
+    try:
+        from docx import Document as DocxDocument
+    except ImportError:
+        logger.error("python-docx not installed. Install with: pip install python-docx")
+        raise ImportError(
+            "python-docx is required for Word document processing. "
+            "Install it with: pip install python-docx"
+        )
+    
+    try:
+        # Load directly from BytesIO buffer
+        doc = DocxDocument(io.BytesIO(uploaded_file.getbuffer()))
+        
+        # Extract text from all paragraphs
+        full_text = []
+        for para in doc.paragraphs:
+            if para.text.strip():
+                full_text.append(para.text)
+        
+        # Also extract text from tables
+        for table in doc.tables:
+            for row in table.rows:
+                row_text = []
+                for cell in row.cells:
+                    if cell.text.strip():
+                        row_text.append(cell.text.strip())
+                if row_text:
+                    full_text.append(" | ".join(row_text))
+        
+        content = "\n".join(full_text)
+        
+        if not content.strip():
+            logger.error(f"No text content found in Word document: {uploaded_file.name}")
+            raise ValueError(f"No text content found in Word document: {uploaded_file.name}")
+        
+        # Extract file metadata
+        file_metadata = extract_metadata_from_uploaded_file(uploaded_file, "word")
+        
+        # Create documents from sections
+        docs = []
+        sections = content.split('\n\n')
+        
+        for i, section in enumerate(sections):
+            if section.strip():
+                doc = Document(
+                    page_content=section.strip(),
+                    metadata={
+                        **file_metadata,
+                        "section_number": i + 1,
+                        "total_sections": len(sections)
+                    }
+                )
+                docs.append(doc)
+        
+        if not docs:
+            docs = [Document(
+                page_content=content,
+                metadata={**file_metadata, "section_number": 1, "total_sections": 1}
+            )]
+        
+        logger.info(f"Successfully loaded Word document with {len(docs)} sections from memory")
+        return docs
+        
+    except Exception as e:
+        logger.error(f"Failed to load Word document from memory: {uploaded_file.name}, Error: {str(e)}")
+        raise ValueError(f"Failed to load Word document: {str(e)}")
+
+
+def load_image_from_memory(uploaded_file) -> List[Document]:
+    """
+    Load image document from uploaded file buffer and extract text using OCR (in-memory)
+    
+    Args:
+        uploaded_file: Streamlit uploaded file object with getbuffer() method
+        
+    Returns:
+        List of loaded documents with metadata
+        
+    Raises:
+        ValueError: If no content could be extracted from the image
+        ImportError: If required dependencies are not installed
+    """
+    logger.info(f"Processing image for OCR from memory: {uploaded_file.name}")
+    
+    try:
+        from PIL import Image
+        import pytesseract
+    except ImportError as e:
+        missing_lib = "Pillow" if "PIL" in str(e) else "pytesseract"
+        logger.error(f"{missing_lib} not installed.")
+        raise ImportError(
+            f"{missing_lib} is required for image OCR. "
+            "Install with: pip install Pillow pytesseract\n"
+            "Also install Tesseract OCR engine: https://github.com/UB-Mannheim/tesseract/wiki"
+        )
+    
+    try:
+        # Open image from BytesIO buffer
+        image = Image.open(io.BytesIO(uploaded_file.getbuffer()))
+        
+        # Convert to RGB if necessary
+        if image.mode != 'RGB':
+            image = image.convert('RGB')
+        
+        # Perform OCR
+        text = pytesseract.image_to_string(image)
+        
+        if not text.strip():
+            logger.warning(f"No text found in image: {uploaded_file.name}")
+            raise ValueError(
+                f"No text could be extracted from image: {uploaded_file.name}. "
+                "The image may not contain recognizable text."
+            )
+        
+        # Extract file metadata
+        file_metadata = extract_metadata_from_uploaded_file(uploaded_file, "image")
+        
+        # Add image-specific metadata
+        file_metadata.update({
+            "image_width": image.width,
+            "image_height": image.height,
+            "image_mode": image.mode
+        })
+        
+        # Create document
+        doc = Document(
+            page_content=text.strip(),
+            metadata=file_metadata
+        )
+        
+        logger.info(f"Successfully extracted text from image: {uploaded_file.name} ({len(text)} characters)")
+        return [doc]
+        
+    except ValueError:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to process image from memory: {uploaded_file.name}, Error: {str(e)}")
+        raise ValueError(f"Failed to process image: {str(e)}")
+
+
+def load_documents_from_memory(uploaded_file) -> List[Document]:
+    """
+    Load documents from various file formats (PDF, Word, Image) directly from memory
+    
+    Args:
+        uploaded_file: Streamlit uploaded file object with getbuffer() method
+        
+    Returns:
+        List of loaded documents with metadata
+        
+    Raises:
+        ValueError: If file type is not supported or content cannot be loaded
+    """
+    file_type = get_file_type(uploaded_file.name)
+    
+    logger.info(f"Loading document of type '{file_type}' from memory: {uploaded_file.name}")
+    
+    if file_type == "pdf":
+        return load_pdf_from_memory(uploaded_file)
+    elif file_type == "word":
+        return load_word_from_memory(uploaded_file)
+    elif file_type == "image":
+        return load_image_from_memory(uploaded_file)
+    else:
+        ext = get_file_extension(uploaded_file.name)
+        logger.error(f"Unsupported file type: {ext}")
+        raise ValueError(
+            f"Unsupported file type: '.{ext}'. "
+            f"Supported formats: PDF, Word (DOCX/DOC), Images (PNG, JPG, JPEG, GIF, BMP, TIFF, WEBP)"
+        )
 
 
 def extract_file_metadata(file_path: str, file_type: str) -> Dict[str, Any]:
@@ -456,5 +712,3 @@ def get_unique_sources(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return unique_sources
 
 
-# Backwards compatibility alias
-load_pdf_documents = load_documents

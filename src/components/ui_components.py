@@ -20,12 +20,11 @@ def render_developer_flow_expander():
     return st.expander("🔧 Application Execution Flow (For Developers)").markdown(
         """
         **1. Document Processing Pipeline:**
-        - `save_uploaded_file()` → Save file to `data/documents/`
         - `document_already_exists()` → Check if file exists in vector store
-        - `load_documents()` → Auto-detect format and load:
-          - **PDF**: PyMuPDFLoader (pages)
-          - **Word**: python-docx (sections)
-          - **Image**: Tesseract OCR (text extraction)
+        - `load_documents_from_memory()` → Auto-detect format and load in-memory:
+          - **PDF**: PyMuPDFLoader via temp file (pages)
+          - **Word**: python-docx from BytesIO (sections)
+          - **Image**: Tesseract OCR from BytesIO (text extraction)
         - `chunk_documents()` → Split into 1000-char chunks with 200 overlap
         - `index_documents()` → Store embeddings in ChromaDB
 
@@ -46,6 +45,7 @@ def render_developer_flow_expander():
         - Session state stores chat history
         - ChromaDB persists document embeddings
         - Vector store reused across sessions for same documents
+        - **🔒 Files are processed in-memory only - not saved to disk**
         """
     )
 
@@ -54,12 +54,11 @@ def render_inmemory_flow_expander():
     return st.expander("🔧 Application Execution Flow (For Developers)").markdown(
         """
         **1. Document Processing Pipeline:**
-        - `save_uploaded_file()` → Save file to `data/documents/`
         - `document_already_exists()` → Check if file exists in InMemoryVectorStore
-        - `load_documents()` → Auto-detect format and load:
-          - **PDF**: PyMuPDFLoader (pages)
-          - **Word**: python-docx (sections)
-          - **Image**: Tesseract OCR (text extraction)
+        - `load_documents_from_memory()` → Auto-detect format and load in-memory:
+          - **PDF**: PyMuPDFLoader via temp file (pages)
+          - **Word**: python-docx from BytesIO (sections)
+          - **Image**: Tesseract OCR from BytesIO (text extraction)
         - `chunk_documents()` → Split into 1000-char chunks with 200 overlap
         - `index_documents()` → Store embeddings in InMemoryVectorStore
 
@@ -81,6 +80,7 @@ def render_inmemory_flow_expander():
         - Non-persistent, session-based storage (vectors stored in RAM)
         - Unlike ChromaDB, data is lost when the application restarts
         - Suitable for development/testing or when persistence is not required
+        - **🔒 Files are processed in-memory only - not saved to disk**
         """
     )
 
@@ -204,14 +204,38 @@ def display_chat_history():
                         st.markdown(f"**{i}.** {icon} `{filename}` ({file_type})")
                         
                         # Display page range if available (PDFs)
-                        if "page_range" in source:
+                        if source.get("page_range"):
                             st.markdown(f"   - 📄 {source['page_range']}")
                         
                         # Display section info if available (Word docs)
-                        if "sections" in source:
+                        if source.get("sections"):
                             st.markdown(f"   - 📋 {source['sections']}")
                         
                         st.markdown(f"   - 🔢 Chunks used: {chunks}")
+                        
+                        # Display individual chunks with content in expanders
+                        if "chunks" in source and source["chunks"]:
+                            st.markdown("   **📄 Content:**")
+                            for chunk in source["chunks"]:
+                                chunk_num = chunk.get("chunk_number", 0)
+                                page_num = chunk.get("page_number")
+                                section_num = chunk.get("section_number")
+                                content = chunk.get("content", "")
+                                
+                                # Build expander label
+                                expander_label = f"      Chunk {chunk_num}"
+                                if page_num:
+                                    expander_label += f" (Page {page_num})"
+                                elif section_num:
+                                    expander_label += f" (Section {section_num})"
+                                
+                                # Show content preview in label
+                                content_preview = content[:60].replace("\n", " ") + "..." if len(content) > 60 else content
+                                expander_label += f": {content_preview}"
+                                
+                                with st.expander(expander_label, expanded=False):
+                                    st.markdown(f"```\n{content}\n```")
+                        
                         st.markdown("---")
 
 def render_status_message(message_type, message, model_name="", mode_info=""):

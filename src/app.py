@@ -22,8 +22,7 @@ logger = setup_logger("docuschat")
 
 # Import core functionality
 from core import (
-    save_uploaded_file,
-    load_documents,
+    load_documents_from_memory,
     chunk_documents,
     ChromaVectorStore,
     create_rag_chain,
@@ -88,15 +87,14 @@ uploaded_file = render_file_uploader()
 if uploaded_file:
     file_type = get_file_type(uploaded_file.name)
     logger.info(f"Processing uploaded {file_type.upper()} file: {uploaded_file.name}")
-    saved_path = save_uploaded_file(uploaded_file)
     vector_store = st.session_state.vector_store
     
     # Check if document already exists before processing
     if not vector_store.document_exists(uploaded_file.name):
         logger.info(f"Document {uploaded_file.name} not found in vector store, processing...")
         try:
-            # Use unified load_documents function that handles all formats
-            raw_docs = load_documents(saved_path)
+            # Use in-memory document loading (no file saving to disk)
+            raw_docs = load_documents_from_memory(uploaded_file)
             processed_chunks = chunk_documents(raw_docs)
             vector_store.add_documents(processed_chunks)
             
