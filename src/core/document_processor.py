@@ -1,21 +1,42 @@
 """
 Document processing utilities for loading, chunking, and formatting documents
+Supports PDF, Word (DOCX/DOC), and Image files with OCR
 """
 import os
 from datetime import datetime
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document
-from config.settings import PDF_STORAGE_PATH, DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP
+from config.settings import (
+    DOCUMENT_STORAGE_PATH, 
+    DEFAULT_CHUNK_SIZE, 
+    DEFAULT_CHUNK_OVERLAP,
+    SUPPORTED_FILE_TYPES
+)
 from config.logging_config import get_logger
 
 logger = get_logger("document_processor")
 
 
+def get_file_extension(filename: str) -> str:
+    """Extract file extension from filename"""
+    return os.path.splitext(filename)[1].lower().lstrip('.')
+
+
+def get_file_type(file_path: str) -> str:
+    """Determine file type based on extension"""
+    ext = get_file_extension(file_path)
+    
+    for file_type, extensions in SUPPORTED_FILE_TYPES.items():
+        if ext in extensions:
+            return file_type
+    return "unknown"
+
+
 def save_uploaded_file(uploaded_file) -> str:
     """
-    Save the uploaded PDF file to storage
+    Save the uploaded file to storage
     
     Args:
         uploaded_file: Streamlit uploaded file object
@@ -23,7 +44,9 @@ def save_uploaded_file(uploaded_file) -> str:
     Returns:
         str: Path to the saved file
     """
-    file_path = PDF_STORAGE_PATH + uploaded_file.name
+    file_path = os.path.join(DOCUMENT_STORAGE_PATH, uploaded_file.name)
+    os.makedirs(DOCUMENT_STORAGE_PATH, exist_ok=True)
+    
     logger.info(f"Saving uploaded file: {uploaded_file.name} to {file_path}")
     with open(file_path, "wb") as file:
         file.write(uploaded_file.getbuffer())
@@ -31,12 +54,13 @@ def save_uploaded_file(uploaded_file) -> str:
     return file_path
 
 
-def extract_pdf_metadata(file_path: str) -> Dict[str, Any]:
+def extract_file_metadata(file_path: str, file_type: str) -> Dict[str, Any]:
     """
-    Extract PDF file metadata
+    Extract file metadata
     
     Args:
-        file_path: Path to the PDF file
+        file_path: Path to the file
+        file_type: Type of file (pdf, word, image)
         
     Returns:
         Dictionary containing file metadata
@@ -48,17 +72,17 @@ def extract_pdf_metadata(file_path: str) -> Dict[str, Any]:
             "filename": os.path.basename(file_path),
             "file_size_bytes": file_stat.st_size,
             "uploaded_at": datetime.now().isoformat(),
-            "file_type": "PDF"
+            "file_type": file_type.upper()
         }
     except Exception:
         return {
             "source": file_path,
             "filename": os.path.basename(file_path),
-            "file_type": "PDF"
+            "file_type": file_type.upper()
         }
 
 
-def load_pdf_documents(file_path: str):
+def load_pdf_documents(file_path: str) -> List[Document]:
     """
     Load PDF documents from the uploaded file with rich metadata
     
@@ -82,17 +106,205 @@ def load_pdf_documents(file_path: str):
     logger.info(f"Loaded {len(docs)} pages from PDF: {file_path}")
     
     # Extract file-level metadata
-    file_metadata = extract_pdf_metadata(file_path)
+    file_metadata = extract_file_metadata(file_path, "pdf")
     logger.debug(f"Extracted PDF metadata: {file_metadata}")
     
     # Enrich each document with metadata
     for doc in docs:
-        # PyMuPDF already provides page metadata, enrich it
         doc.metadata.update(file_metadata)
         doc.metadata["page_number"] = doc.metadata.get("page", 0) + 1  # 1-based page numbers
         
     logger.info(f"Successfully enriched {len(docs)} documents with metadata")
     return docs
+
+
+def load_word_documents(file_path: str) -> List[Document]:
+    """
+    Load Word documents (DOCX/DOC) from the uploaded file
+    
+    Args:
+        file_path: Path to the Word file
+        
+    Returns:
+        List of loaded documents with metadata
+        
+    Raises:
+        ValueError: If no content could be loaded from the document
+        ImportError: If required dependencies are not installed
+    """
+    logger.info(f"Loading Word document from: {file_path}")
+    
+    try:
+        from docx import Document as DocxDocument
+    except ImportError:
+        logger.error("python-docx not installed. Install with: pip install python-docx")
+        raise ImportError(
+            "python-docx is required for Word document processing. "
+            "Install it with: pip install python-docx"
+        )
+    
+    try:
+        doc = DocxDocument(file_path)
+        
+        # Extract text from all paragraphs
+        full_text = []
+        for para in doc.paragraphs:
+            if para.text.strip():
+                full_text.append(para.text)
+        
+        # Also extract text from tables
+        for table in doc.tables:
+            for row in table.rows:
+                row_text = []
+                for cell in row.cells:
+                    if cell.text.strip():
+                        row_text.append(cell.text.strip())
+                if row_text:
+                    full_text.append(" | ".join(row_text))
+        
+        content = "\n".join(full_text)
+        
+        if not content.strip():
+            logger.error(f"No text content found in Word document: {file_path}")
+            raise ValueError(f"No text content found in Word document: {file_path}")
+        
+        # Extract file metadata
+        file_metadata = extract_file_metadata(file_path, "word")
+        
+        # Create a single Document (Word docs don't have pages like PDFs)
+        # Split content into logical sections for better chunking
+        docs = []
+        sections = content.split('\n\n')
+        
+        for i, section in enumerate(sections):
+            if section.strip():
+                doc = Document(
+                    page_content=section.strip(),
+                    metadata={
+                        **file_metadata,
+                        "section_number": i + 1,
+                        "total_sections": len(sections)
+                    }
+                )
+                docs.append(doc)
+        
+        if not docs:
+            # If no sections created, create one document with all content
+            docs = [Document(
+                page_content=content,
+                metadata={**file_metadata, "section_number": 1, "total_sections": 1}
+            )]
+        
+        logger.info(f"Successfully loaded Word document with {len(docs)} sections from: {file_path}")
+        return docs
+        
+    except Exception as e:
+        logger.error(f"Failed to load Word document: {file_path}, Error: {str(e)}")
+        raise ValueError(f"Failed to load Word document: {str(e)}")
+
+
+def load_image_documents(file_path: str) -> List[Document]:
+    """
+    Load image documents and extract text using OCR
+    
+    Args:
+        file_path: Path to the image file
+        
+    Returns:
+        List of loaded documents with metadata
+        
+    Raises:
+        ValueError: If no content could be extracted from the image
+        ImportError: If required dependencies are not installed
+    """
+    logger.info(f"Processing image for OCR: {file_path}")
+    
+    try:
+        from PIL import Image
+        import pytesseract
+    except ImportError as e:
+        missing_lib = "Pillow" if "PIL" in str(e) else "pytesseract"
+        logger.error(f"{missing_lib} not installed.")
+        raise ImportError(
+            f"{missing_lib} is required for image OCR. "
+            "Install with: pip install Pillow pytesseract\n"
+            "Also install Tesseract OCR engine: https://github.com/UB-Mannheim/tesseract/wiki"
+        )
+    
+    try:
+        # Open image
+        image = Image.open(file_path)
+        
+        # Convert to RGB if necessary (for PNG with transparency, etc.)
+        if image.mode != 'RGB':
+            image = image.convert('RGB')
+        
+        # Perform OCR
+        text = pytesseract.image_to_string(image)
+        
+        if not text.strip():
+            logger.warning(f"No text found in image: {file_path}")
+            raise ValueError(
+                f"No text could be extracted from image: {file_path}. "
+                "The image may not contain recognizable text."
+            )
+        
+        # Extract file metadata
+        file_metadata = extract_file_metadata(file_path, "image")
+        
+        # Add image-specific metadata
+        file_metadata.update({
+            "image_width": image.width,
+            "image_height": image.height,
+            "image_mode": image.mode
+        })
+        
+        # Create document
+        doc = Document(
+            page_content=text.strip(),
+            metadata=file_metadata
+        )
+        
+        logger.info(f"Successfully extracted text from image: {file_path} ({len(text)} characters)")
+        return [doc]
+        
+    except ValueError:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to process image: {file_path}, Error: {str(e)}")
+        raise ValueError(f"Failed to process image: {str(e)}")
+
+
+def load_documents(file_path: str) -> List[Document]:
+    """
+    Load documents from various file formats (PDF, Word, Image)
+    
+    Args:
+        file_path: Path to the file
+        
+    Returns:
+        List of loaded documents with metadata
+        
+    Raises:
+        ValueError: If file type is not supported or content cannot be loaded
+    """
+    file_type = get_file_type(file_path)
+    
+    logger.info(f"Loading document of type '{file_type}': {file_path}")
+    
+    if file_type == "pdf":
+        return load_pdf_documents(file_path)
+    elif file_type == "word":
+        return load_word_documents(file_path)
+    elif file_type == "image":
+        return load_image_documents(file_path)
+    else:
+        ext = get_file_extension(file_path)
+        logger.error(f"Unsupported file type: {ext}")
+        raise ValueError(
+            f"Unsupported file type: '.{ext}'. "
+            f"Supported formats: PDF, Word (DOCX/DOC), Images (PNG, JPG, JPEG, GIF, BMP, TIFF, WEBP)"
+        )
 
 
 def chunk_documents(raw_documents, chunk_size: int = DEFAULT_CHUNK_SIZE, 
@@ -171,6 +383,10 @@ def format_docs_with_metadata(docs: List[Document]) -> tuple[str, List[Dict[str,
             meta_parts.append(f"File: {doc.metadata['filename']}")
         if doc.metadata.get("page_number"):
             meta_parts.append(f"Page: {doc.metadata['page_number']}")
+        if doc.metadata.get("section_number"):
+            meta_parts.append(f"Section: {doc.metadata['section_number']}")
+        if doc.metadata.get("file_type"):
+            meta_parts.append(f"Type: {doc.metadata['file_type']}")
         if doc.metadata.get("chunk_index") is not None:
             meta_parts.append(f"Chunk: {doc.metadata['chunk_index'] + 1}/{doc.metadata.get('total_chunks', '?')}")
         
@@ -196,28 +412,49 @@ def get_unique_sources(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     
     for source in sources:
         filename = source["metadata"].get("filename", "Unknown")
+        file_type = source["metadata"].get("file_type", "Document")
         page = source["metadata"].get("page_number")
+        section = source["metadata"].get("section_number")
         
         if filename not in source_files:
             source_files[filename] = {
                 "filename": filename,
+                "file_type": file_type,
                 "pages": set(),
+                "sections": set(),
                 "chunks": 0
             }
         
         if page:
             source_files[filename]["pages"].add(page)
+        if section:
+            source_files[filename]["sections"].add(section)
         source_files[filename]["chunks"] += 1
     
-    # Convert to list and format pages
+    # Convert to list and format pages/sections
     unique_sources = []
     for filename, data in source_files.items():
         pages = sorted(data["pages"]) if data["pages"] else []
-        unique_sources.append({
+        sections = sorted(data["sections"]) if data["sections"] else []
+        
+        source_info = {
             "filename": filename,
-            "pages": pages,
-            "chunk_count": data["chunks"],
-            "page_range": f"Pages {min(pages)}-{max(pages)}" if pages else "N/A"
-        })
+            "file_type": data["file_type"],
+            "chunks_used": data["chunks"],
+        }
+        
+        # Add page range for PDFs
+        if pages:
+            source_info["page_range"] = f"Pages {min(pages)}-{max(pages)}"
+        
+        # Add section info for Word docs
+        if sections:
+            source_info["sections"] = f"Sections {min(sections)}-{max(sections)}"
+        
+        unique_sources.append(source_info)
     
     return unique_sources
+
+
+# Backwards compatibility alias
+load_pdf_documents = load_documents

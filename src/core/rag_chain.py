@@ -203,9 +203,11 @@ def format_sources_for_display(sources: List[Dict[str, Any]]) -> List[Dict[str, 
     for source_info in unique_sources:
         formatted.append({
             "filename": source_info["filename"],
-            "pages": source_info["pages"],
-            "page_range": source_info["page_range"],
-            "chunks_used": source_info["chunk_count"]
+            "file_type": source_info.get("file_type", "Document"),
+            "pages": source_info.get("pages", []),
+            "page_range": source_info.get("page_range", "N/A"),
+            "sections": source_info.get("sections", ""),
+            "chunks_used": source_info.get("chunks_used", source_info.get("chunk_count", 0))
         })
     
     return formatted

@@ -1,5 +1,6 @@
 """
 Streamlit application using InMemoryVectorStore (for testing/development)
+Supports PDF, Word (DOCX/DOC), and Image documents
 """
 import streamlit as st
 import sys
@@ -22,12 +23,13 @@ logger = setup_logger("docuschat_inmemory")
 # Import core functionality
 from core import (
     save_uploaded_file,
-    load_pdf_documents,
+    load_documents,
     chunk_documents,
     InMemoryVectorStoreWrapper,
     create_rag_chain,
     generate_enhanced_answer,
-    format_sources_for_display
+    format_sources_for_display,
+    get_file_type
 )
 
 # Import UI components
@@ -94,38 +96,53 @@ except Exception as e:
     LANGUAGE_MODEL = None
     model_initialized = False
 
-# File Upload Section
-uploaded_pdf = render_file_uploader()
+# File Upload Section - Now supports PDF, Word, and Images
+uploaded_file = render_file_uploader()
 
 # Main App Logic
-if uploaded_pdf and model_initialized:
-    logger.info(f"Processing uploaded PDF (InMemory): {uploaded_pdf.name}")
-    saved_path = save_uploaded_file(uploaded_pdf)
+if uploaded_file and model_initialized:
+    file_type = get_file_type(uploaded_file.name)
+    logger.info(f"Processing uploaded {file_type.upper()} file (InMemory): {uploaded_file.name}")
+    saved_path = save_uploaded_file(uploaded_file)
     vector_store = st.session_state.vector_store
     
     # Check if document already exists before processing
-    if not vector_store.document_exists(uploaded_pdf.name):
-        logger.info(f"Document {uploaded_pdf.name} not found in InMemory store, processing...")
-        raw_docs = load_pdf_documents(saved_path)
-        processed_chunks = chunk_documents(raw_docs)
-        vector_store.add_documents(processed_chunks)
-        
-        # Create the RAG chain
-        retriever = vector_store.create_retriever(k=5)
-        rag_chain = create_rag_chain(LANGUAGE_MODEL, retriever, external_search_enabled)
-        
-        # Store in session state
-        st.session_state.retriever = retriever
-        st.session_state.rag_chain = rag_chain
-        
-        logger.info(f"Document processed successfully with {len(processed_chunks)} chunks")
-        
-        # Display success message
-        mode_info = "with External Search" if external_search_enabled else "Document Only Mode"
-        render_status_message("success", "New document processed and added to vector store! Ask your questions below", 
-                            model_name=selected_model, mode_info=mode_info)
+    if not vector_store.document_exists(uploaded_file.name):
+        logger.info(f"Document {uploaded_file.name} not found in InMemory store, processing...")
+        try:
+            # Use unified load_documents function that handles all formats
+            raw_docs = load_documents(saved_path)
+            processed_chunks = chunk_documents(raw_docs)
+            vector_store.add_documents(processed_chunks)
+            
+            # Create the RAG chain
+            retriever = vector_store.create_retriever(k=5)
+            rag_chain = create_rag_chain(LANGUAGE_MODEL, retriever, external_search_enabled)
+            
+            # Store in session state
+            st.session_state.retriever = retriever
+            st.session_state.rag_chain = rag_chain
+            
+            logger.info(f"Document processed successfully with {len(processed_chunks)} chunks")
+            
+            # Display success message
+            mode_info = "with External Search" if external_search_enabled else "Document Only Mode"
+            render_status_message("success", "New document processed and added to vector store! Ask your questions below", 
+                                model_name=selected_model, mode_info=mode_info)
+        except ImportError as e:
+            logger.error(f"Missing dependency: {e}")
+            render_status_message("error", f"Missing required package: {str(e)}")
+            st.stop()
+        except ValueError as e:
+            logger.error(f"Failed to process document: {e}")
+            render_status_message("error", f"Failed to process document: {str(e)}")
+            st.stop()
+        except Exception as e:
+            logger.error(f"Unexpected error processing document: {e}", exc_info=True)
+            render_status_message("error", f"Unexpected error processing document: {str(e)}")
+            st.stop()
     else:
-        logger.info(f"Document {uploaded_pdf.name} already exists in InMemory vector store")
+        logger.info(f"Document {uploaded_file.name} already exists in InMemory vector store")
         # Document already exists, just create retriever and chain
         retriever = vector_store.create_retriever(k=5)
         rag_chain = create_rag_chain(LANGUAGE_MODEL, retriever, external_search_enabled)
@@ -136,7 +153,7 @@ if uploaded_pdf and model_initialized:
         
         # Display info message
         mode_info = "with External Search" if external_search_enabled else "Document Only Mode"
-        render_status_message("info", f"Document '{uploaded_pdf.name}' already exists in vector store! You can ask questions about it", 
+        render_status_message("info", f"Document '{uploaded_file.name}' already exists in vector store! You can ask questions about it", 
                             model_name=selected_model, mode_info=mode_info)
 
     # Display existing chat history
@@ -180,5 +197,5 @@ if uploaded_pdf and model_initialized:
         # Rerun to display the updated chat history
         st.rerun()
 
-elif uploaded_pdf and not model_initialized:
+elif uploaded_file and not model_initialized:
     st.warning("Please configure your API keys in the `.env` file before uploading documents.")

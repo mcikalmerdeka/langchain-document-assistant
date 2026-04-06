@@ -2,10 +2,15 @@
 
 from .document_processor import (
     save_uploaded_file,
+    load_documents,  # New unified loader for all formats
     load_pdf_documents,
+    load_word_documents,
+    load_image_documents,
     chunk_documents,
     format_docs_with_metadata,
-    get_unique_sources
+    get_unique_sources,
+    get_file_type,
+    get_file_extension
 )
 
 from .vector_store import (
@@ -21,10 +26,15 @@ from .rag_chain import (
 
 __all__ = [
     'save_uploaded_file',
+    'load_documents',
     'load_pdf_documents',
+    'load_word_documents',
+    'load_image_documents',
     'chunk_documents',
     'format_docs_with_metadata',
     'get_unique_sources',
+    'get_file_type',
+    'get_file_extension',
     'ChromaVectorStore',
     'InMemoryVectorStoreWrapper',
     'create_rag_chain',

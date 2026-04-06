@@ -27,7 +27,8 @@ Experience the power of AI-driven document analysis instantly! No setup required
 ## 🚀 Features
 
 - **Multiple LLM Support**: Integrates with GPT-4o, GPT-4.1, Claude Sonnet 4, and DeepSeek-R1 models
-- **Document Processing**: Efficiently processes PDF documents, extracting and indexing their content
+- **Multi-Format Document Processing**: Efficiently processes PDF, Word (DOCX/DOC), and Image files, extracting and indexing their content
+- **OCR Support**: Extracts text from images using Tesseract OCR technology
 - **Semantic Search**: Uses vector embeddings to find the most relevant information from your documents
 - **🔍 External Search Integration**: Automatically searches external sources when document context is insufficient
 - **📚 Source Citations**: View source metadata (filename, page numbers, chunk info) for every AI response
@@ -51,7 +52,10 @@ Experience the power of AI-driven document analysis instantly! No setup required
   - **ChromaDB**: Persistent vector database for better scalability and performance
   - **InMemoryVectorStore**: Simple in-memory storage for lightweight applications
 - Supports semantic search with both cloud and local embedding models
-- Handles PDF documents using `PyMuPDFLoader` (cloud models) and `PDFPlumberLoader` (DeepSeek version)
+- Handles multiple document formats:
+  - **PDF**: `PyMuPDFLoader` (cloud models) and `PDFPlumberLoader` (DeepSeek version)
+  - **Word (DOCX/DOC)**: `python-docx` library for text extraction
+  - **Images (PNG, JPG, JPEG, GIF, BMP, TIFF, WEBP)**: `Tesseract OCR` for text extraction
 - Includes chat history management for continuous conversations
 
 ## 📚 Source Citations & Metadata Tracking
@@ -212,10 +216,19 @@ sequenceDiagram
   protobuf>=3.20.3
   openai>=2.15.0
   anthropic>=0.75.0
+  
+  # Multi-format document support
+  python-docx>=1.1.2      # For Word documents
+  Pillow>=11.0.0          # For image processing
+  pytesseract>=0.3.13     # For OCR text extraction
   ```
 - API keys for OpenAI and Anthropic (for cloud models)
 - **Tavily API key** (for external search functionality)
 - Ollama installation (for local models)
+- **Tesseract OCR** (for image text extraction):
+  - Windows: Download from [https://github.com/UB-Mannheim/tesseract/wiki](https://github.com/UB-Mannheim/tesseract/wiki)
+  - macOS: `brew install tesseract`
+  - Linux: `sudo apt-get install tesseract-ocr`
 
 ## 🔧 Setup
 
@@ -306,13 +319,21 @@ streamlit run src/app_inmemory.py
 
 ### How to Use
 
-1. Upload a PDF document using the file uploader
+1. **Upload a document** using the file uploader (supports PDF, Word DOCX/DOC, and Images with text)
 2. **Choose your search mode**: Toggle external search ON/OFF in the sidebar
 3. Wait for the document to be processed, chunked, and indexed
 4. Ask questions about the document content using the chat interface
 5. **Enhanced Responses**: Get AI-generated responses that combine document content with external search results (when enabled)
 6. **View Sources**: Click "📚 View Sources" under any AI response to see which pages and files were used
 7. Use the "Clear Chat History" button in the sidebar to start a new conversation
+
+#### 📄 Supported File Formats
+
+| Format | Extensions | Description |
+|--------|------------|-------------|
+| **PDF** | `.pdf` | Full document support with page-by-page processing |
+| **Word** | `.docx`, `.doc` | Microsoft Word documents with text and table extraction |
+| **Images** | `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tiff`, `.webp` | OCR text extraction from images containing text |
 
 ## 🌐 Cloud Deployment
 
@@ -352,6 +373,8 @@ The application is deployed on **Streamlit Community Cloud** and accessible at:
    ```
 
 **Note:** External search will work with limited functionality without the Tavily API key. Get a free API key at [tavily.com](https://tavily.com) for full external search capability.
+
+**Note for Image Support:** For image OCR functionality, ensure Tesseract OCR is installed on your deployment platform or use the Docker deployment option.
 
 ## 📊 Comparison of Available Models
 

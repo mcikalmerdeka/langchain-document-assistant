@@ -4,9 +4,11 @@ def render_app_info_expander():
     """Render the application information expander"""
     return st.expander("ℹ️ About DocuChat AI").markdown(
         """
-        - This app allows you to upload a research document (in PDF format) and ask questions about its content.
+        - This app allows you to upload research documents and ask questions about their content.
+        - **Supported Formats**: PDF, Word (DOCX/DOC), and Images (PNG, JPG, JPEG, GIF, BMP, TIFF, WEBP)
+        - For images, text is extracted using OCR (Optical Character Recognition)
         - The AI assistant will help you find answers to your questions based on the document content.
-        - Choose an AI model from the sidebar and upload a PDF document to get started!
+        - Choose an AI model from the sidebar and upload a document to get started!
         - **🔍 External Search Toggle**: Enable/disable external web search when document context is insufficient
             - **ON**: AI will search external sources for additional information when needed
             - **OFF**: AI will only use information from your uploaded documents
@@ -18,9 +20,12 @@ def render_developer_flow_expander():
     return st.expander("🔧 Application Execution Flow (For Developers)").markdown(
         """
         **1. Document Processing Pipeline:**
-        - `save_uploaded_file()` → Save PDF to `data/pdfs/`
+        - `save_uploaded_file()` → Save file to `data/documents/`
         - `document_already_exists()` → Check if file exists in vector store
-        - `load_pdf_documents()` → Load PDF using PyMuPDFLoader
+        - `load_documents()` → Auto-detect format and load:
+          - **PDF**: PyMuPDFLoader (pages)
+          - **Word**: python-docx (sections)
+          - **Image**: Tesseract OCR (text extraction)
         - `chunk_documents()` → Split into 1000-char chunks with 200 overlap
         - `index_documents()` → Store embeddings in ChromaDB
 
@@ -49,9 +54,12 @@ def render_inmemory_flow_expander():
     return st.expander("🔧 Application Execution Flow (For Developers)").markdown(
         """
         **1. Document Processing Pipeline:**
-        - `save_uploaded_file()` → Save PDF to `data/pdfs/`
+        - `save_uploaded_file()` → Save file to `data/documents/`
         - `document_already_exists()` → Check if file exists in InMemoryVectorStore
-        - `load_pdf_documents()` → Load PDF using PyMuPDFLoader
+        - `load_documents()` → Auto-detect format and load:
+          - **PDF**: PyMuPDFLoader (pages)
+          - **Word**: python-docx (sections)
+          - **Image**: Tesseract OCR (text extraction)
         - `chunk_documents()` → Split into 1000-char chunks with 200 overlap
         - `index_documents()` → Store embeddings in InMemoryVectorStore
 
@@ -149,11 +157,22 @@ def render_clear_chat_button():
         st.session_state.chat_history = []
         st.rerun()
 
-def render_file_uploader(file_type="pdf", help_text="Select a PDF document for analysis"):
-    """Render file uploader with standard configuration"""
+def render_file_uploader(file_types=None, help_text="Select a document (PDF, Word, or Image) for analysis"):
+    """Render file uploader with standard configuration supporting multiple file types
+    
+    Args:
+        file_types: List of supported file extensions (e.g., ['pdf', 'docx', 'png'])
+        help_text: Help text to display
+    """
+    if file_types is None:
+        from config.settings import ALL_SUPPORTED_EXTENSIONS
+        file_types = ALL_SUPPORTED_EXTENSIONS
+    
+    type_list_str = "/".join(file_types[:3]).upper() + "..." if len(file_types) > 3 else "/".join(file_types).upper()
+    
     return st.file_uploader(
-        f"Upload Research Document ({file_type.upper()})",
-        type=file_type,
+        f"Upload Research Document ({type_list_str})",
+        type=file_types,
         help=help_text,
         accept_multiple_files=False
     )
@@ -170,12 +189,29 @@ def display_chat_history():
                     st.markdown("**Retrieved from:**")
                     for i, source in enumerate(message["sources"], 1):
                         filename = source.get("filename", "Unknown file")
-                        page_range = source.get("page_range", "N/A")
+                        file_type = source.get("file_type", "Document")
                         chunks = source.get("chunks_used", 0)
                         
-                        st.markdown(f"**{i}.** 📄 `{filename}`")
-                        st.markdown(f"   - Page range: {page_range}")
-                        st.markdown(f"   - Chunks used: {chunks}")
+                        # Get icon based on file type
+                        icon = "📄"
+                        if "PDF" in file_type:
+                            icon = "📑"
+                        elif "WORD" in file_type or "DOC" in file_type:
+                            icon = "📝"
+                        elif "IMAGE" in file_type:
+                            icon = "🖼️"
+                        
+                        st.markdown(f"**{i}.** {icon} `{filename}` ({file_type})")
+                        
+                        # Display page range if available (PDFs)
+                        if "page_range" in source:
+                            st.markdown(f"   - 📄 {source['page_range']}")
+                        
+                        # Display section info if available (Word docs)
+                        if "sections" in source:
+                            st.markdown(f"   - 📋 {source['sections']}")
+                        
+                        st.markdown(f"   - 🔢 Chunks used: {chunks}")
                         st.markdown("---")
 
 def render_status_message(message_type, message, model_name="", mode_info=""):

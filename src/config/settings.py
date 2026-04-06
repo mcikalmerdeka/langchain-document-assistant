@@ -8,9 +8,26 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 
 # Storage paths
-PDF_STORAGE_PATH = 'data/pdfs/'
+DOCUMENT_STORAGE_PATH = 'data/documents/'
 CHROMA_PERSIST_DIR = './chroma_db'
 CHROMA_COLLECTION_NAME = 'document_chunks'
+
+# Backwards compatibility
+PDF_STORAGE_PATH = DOCUMENT_STORAGE_PATH
+
+# Supported file types
+SUPPORTED_FILE_TYPES = {
+    'pdf': ['pdf'],
+    'word': ['docx', 'doc'],
+    'image': ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'tiff', 'webp']
+}
+
+# All supported extensions for file uploader
+ALL_SUPPORTED_EXTENSIONS = (
+    SUPPORTED_FILE_TYPES['pdf'] + 
+    SUPPORTED_FILE_TYPES['word'] + 
+    SUPPORTED_FILE_TYPES['image']
+)
 
 # Embedding model configuration
 EMBEDDING_MODEL_NAME = 'text-embedding-3-large'
