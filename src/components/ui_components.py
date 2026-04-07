@@ -6,7 +6,7 @@ def render_app_info_expander():
         """
         - This app allows you to upload research documents and ask questions about their content.
         - **Supported Formats**: PDF, Word (DOCX/DOC), and Images (PNG, JPG, JPEG, GIF, BMP, TIFF, WEBP)
-        - For images, text is extracted using OCR (Optical Character Recognition)
+        - For images, they are processed directly by multimodal AI models (GPT-4o, Claude, etc.) - no OCR needed!
         - The AI assistant will help you find answers to your questions based on the document content.
         - Choose an AI model from the sidebar and upload a document to get started!
         - **🔍 External Search Toggle**: Enable/disable external web search when document context is insufficient
@@ -24,7 +24,7 @@ def render_developer_flow_expander():
         - `load_documents_from_memory()` → Auto-detect format and load in-memory:
           - **PDF**: PyMuPDFLoader via temp file (pages)
           - **Word**: python-docx from BytesIO (sections)
-          - **Image**: Tesseract OCR from BytesIO (text extraction)
+          - **Image**: Base64 encoding from BytesIO (for multimodal models)
         - `chunk_documents()` → Split into 1000-char chunks with 200 overlap
         - `index_documents()` → Store embeddings in ChromaDB
 
@@ -58,7 +58,7 @@ def render_inmemory_flow_expander():
         - `load_documents_from_memory()` → Auto-detect format and load in-memory:
           - **PDF**: PyMuPDFLoader via temp file (pages)
           - **Word**: python-docx from BytesIO (sections)
-          - **Image**: Tesseract OCR from BytesIO (text extraction)
+          - **Image**: Base64 encoding from BytesIO (for multimodal models)
         - `chunk_documents()` → Split into 1000-char chunks with 200 overlap
         - `index_documents()` → Store embeddings in InMemoryVectorStore
 

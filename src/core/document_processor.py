@@ -1,6 +1,6 @@
 """
 Document processing utilities for loading, chunking, and formatting documents
-Supports PDF, Word (DOCX/DOC), and Image files with OCR
+Supports PDF, Word (DOCX/DOC), and Image files (stored as base64 for multimodal models)
 """
 import os
 import io
@@ -206,73 +206,98 @@ def load_word_from_memory(uploaded_file) -> List[Document]:
         raise ValueError(f"Failed to load Word document: {str(e)}")
 
 
-def load_image_from_memory(uploaded_file) -> List[Document]:
+def encode_image_to_base64(uploaded_file) -> str:
     """
-    Load image document from uploaded file buffer and extract text using OCR (in-memory)
+    Encode image file to base64 string for multimodal model processing
     
     Args:
         uploaded_file: Streamlit uploaded file object with getbuffer() method
         
     Returns:
-        List of loaded documents with metadata
+        Base64-encoded image string with data URI prefix
+    """
+    import base64
+    
+    file_bytes = uploaded_file.getvalue()
+    base64_encoded = base64.b64encode(file_bytes).decode('utf-8')
+    
+    # Determine MIME type from file extension
+    ext = get_file_extension(uploaded_file.name)
+    mime_types = {
+        'png': 'image/png',
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'gif': 'image/gif',
+        'bmp': 'image/bmp',
+        'tiff': 'image/tiff',
+        'webp': 'image/webp'
+    }
+    mime_type = mime_types.get(ext, 'image/jpeg')
+    
+    return f"data:{mime_type};base64,{base64_encoded}"
+
+
+def load_image_from_memory(uploaded_file) -> List[Document]:
+    """
+    Load image document from uploaded file buffer and store as base64 (in-memory)
+    For multimodal models that can process images directly (GPT-4o, Claude, etc.)
+    
+    Args:
+        uploaded_file: Streamlit uploaded file object with getbuffer() method
+        
+    Returns:
+        List of loaded documents with metadata including base64 image data
         
     Raises:
-        ValueError: If no content could be extracted from the image
+        ValueError: If image cannot be processed
         ImportError: If required dependencies are not installed
     """
-    logger.info(f"Processing image for OCR from memory: {uploaded_file.name}")
+    logger.info(f"Processing image for multimodal model from memory: {uploaded_file.name}")
     
     try:
         from PIL import Image
-        import pytesseract
     except ImportError as e:
-        missing_lib = "Pillow" if "PIL" in str(e) else "pytesseract"
-        logger.error(f"{missing_lib} not installed.")
+        logger.error("Pillow not installed.")
         raise ImportError(
-            f"{missing_lib} is required for image OCR. "
-            "Install with: pip install Pillow pytesseract\n"
-            "Also install Tesseract OCR engine: https://github.com/UB-Mannheim/tesseract/wiki"
+            "Pillow is required for image processing. "
+            "Install with: pip install Pillow"
         )
     
     try:
-        # Open image from BytesIO buffer
+        # Open image from BytesIO buffer to get dimensions
         image = Image.open(io.BytesIO(uploaded_file.getbuffer()))
         
         # Convert to RGB if necessary
         if image.mode != 'RGB':
             image = image.convert('RGB')
         
-        # Perform OCR
-        text = pytesseract.image_to_string(image)
-        
-        if not text.strip():
-            logger.warning(f"No text found in image: {uploaded_file.name}")
-            raise ValueError(
-                f"No text could be extracted from image: {uploaded_file.name}. "
-                "The image may not contain recognizable text."
-            )
+        # Encode image to base64 for multimodal model
+        base64_image = encode_image_to_base64(uploaded_file)
         
         # Extract file metadata
         file_metadata = extract_metadata_from_uploaded_file(uploaded_file, "image")
         
-        # Add image-specific metadata
+        # Add image-specific metadata including base64 data
         file_metadata.update({
             "image_width": image.width,
             "image_height": image.height,
-            "image_mode": image.mode
+            "image_mode": image.mode,
+            "base64_image": base64_image,  # Store base64 for multimodal processing
+            "is_multimodal": True  # Flag to indicate this is an image for multimodal models
         })
         
-        # Create document
+        # Create document with descriptive content for vector store
+        # The content describes the image for text-based retrieval
+        content = f"[IMAGE: {uploaded_file.name} - {image.width}x{image.height} pixels]"
+        
         doc = Document(
-            page_content=text.strip(),
+            page_content=content,
             metadata=file_metadata
         )
         
-        logger.info(f"Successfully extracted text from image: {uploaded_file.name} ({len(text)} characters)")
+        logger.info(f"Successfully processed image for multimodal model: {uploaded_file.name} ({image.width}x{image.height})")
         return [doc]
         
-    except ValueError:
-        raise
     except Exception as e:
         logger.error(f"Failed to process image from memory: {uploaded_file.name}, Error: {str(e)}")
         raise ValueError(f"Failed to process image: {str(e)}")
@@ -459,73 +484,98 @@ def load_word_documents(file_path: str) -> List[Document]:
         raise ValueError(f"Failed to load Word document: {str(e)}")
 
 
-def load_image_documents(file_path: str) -> List[Document]:
+def encode_image_file_to_base64(file_path: str) -> str:
     """
-    Load image documents and extract text using OCR
+    Encode image file to base64 string for multimodal model processing
     
     Args:
         file_path: Path to the image file
         
     Returns:
-        List of loaded documents with metadata
+        Base64-encoded image string with data URI prefix
+    """
+    import base64
+    
+    with open(file_path, "rb") as image_file:
+        file_bytes = image_file.read()
+    
+    base64_encoded = base64.b64encode(file_bytes).decode('utf-8')
+    
+    # Determine MIME type from file extension
+    ext = get_file_extension(file_path)
+    mime_types = {
+        'png': 'image/png',
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'gif': 'image/gif',
+        'bmp': 'image/bmp',
+        'tiff': 'image/tiff',
+        'webp': 'image/webp'
+    }
+    mime_type = mime_types.get(ext, 'image/jpeg')
+    
+    return f"data:{mime_type};base64,{base64_encoded}"
+
+
+def load_image_documents(file_path: str) -> List[Document]:
+    """
+    Load image documents and store as base64 for multimodal models
+    
+    Args:
+        file_path: Path to the image file
+        
+    Returns:
+        List of loaded documents with metadata including base64 image data
         
     Raises:
-        ValueError: If no content could be extracted from the image
+        ValueError: If image cannot be processed
         ImportError: If required dependencies are not installed
     """
-    logger.info(f"Processing image for OCR: {file_path}")
+    logger.info(f"Processing image for multimodal model: {file_path}")
     
     try:
         from PIL import Image
-        import pytesseract
-    except ImportError as e:
-        missing_lib = "Pillow" if "PIL" in str(e) else "pytesseract"
-        logger.error(f"{missing_lib} not installed.")
+    except ImportError:
+        logger.error("Pillow not installed.")
         raise ImportError(
-            f"{missing_lib} is required for image OCR. "
-            "Install with: pip install Pillow pytesseract\n"
-            "Also install Tesseract OCR engine: https://github.com/UB-Mannheim/tesseract/wiki"
+            "Pillow is required for image processing. "
+            "Install with: pip install Pillow"
         )
     
     try:
-        # Open image
+        # Open image to get dimensions
         image = Image.open(file_path)
         
-        # Convert to RGB if necessary (for PNG with transparency, etc.)
+        # Convert to RGB if necessary
         if image.mode != 'RGB':
             image = image.convert('RGB')
         
-        # Perform OCR
-        text = pytesseract.image_to_string(image)
-        
-        if not text.strip():
-            logger.warning(f"No text found in image: {file_path}")
-            raise ValueError(
-                f"No text could be extracted from image: {file_path}. "
-                "The image may not contain recognizable text."
-            )
+        # Encode image to base64
+        base64_image = encode_image_file_to_base64(file_path)
         
         # Extract file metadata
         file_metadata = extract_file_metadata(file_path, "image")
         
-        # Add image-specific metadata
+        # Add image-specific metadata including base64 data
         file_metadata.update({
             "image_width": image.width,
             "image_height": image.height,
-            "image_mode": image.mode
+            "image_mode": image.mode,
+            "base64_image": base64_image,  # Store base64 for multimodal processing
+            "is_multimodal": True  # Flag to indicate this is an image for multimodal models
         })
         
-        # Create document
+        # Create document with descriptive content for vector store
+        content = f"[IMAGE: {os.path.basename(file_path)} - {image.width}x{image.height} pixels]"
+        
         doc = Document(
-            page_content=text.strip(),
+            page_content=content,
             metadata=file_metadata
         )
         
-        logger.info(f"Successfully extracted text from image: {file_path} ({len(text)} characters)")
+        logger.info(f"Successfully processed image for multimodal model: {file_path} ({image.width}x{image.height})")
         return [doc]
         
-    except ValueError:
-        raise
     except Exception as e:
         logger.error(f"Failed to process image: {file_path}, Error: {str(e)}")
         raise ValueError(f"Failed to process image: {str(e)}")

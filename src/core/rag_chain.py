@@ -1,11 +1,12 @@
 """
-RAG chain creation and answer generation
+RAG chain creation and answer generation with multimodal support
 """
 import streamlit as st
-from typing import Dict, List, Any, Tuple
+from typing import Dict, List, Any, Tuple, Optional
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnablePassthrough, RunnableLambda
+from langchain_core.messages import HumanMessage
 from config.prompts import (
     PROMPT_TEMPLATE,
     DOCUMENT_ONLY_PROMPT_TEMPLATE,
@@ -15,6 +16,52 @@ from .document_processor import format_docs_with_metadata, get_unique_sources
 from config.logging_config import get_logger
 
 logger = get_logger("rag_chain")
+
+
+def extract_images_from_docs(docs: List[Dict[str, Any]]) -> List[str]:
+    """
+    Extract base64-encoded images from document sources
+    
+    Args:
+        docs: List of document sources with metadata
+        
+    Returns:
+        List of base64 image strings
+    """
+    images = []
+    for doc in docs:
+        metadata = doc.get("metadata", {})
+        if metadata.get("is_multimodal") and metadata.get("base64_image"):
+            images.append(metadata["base64_image"])
+    return images
+
+
+def create_multimodal_message(query: str, context: str, images: List[str]) -> HumanMessage:
+    """
+    Create a multimodal message with text and images for vision-capable models
+    
+    Args:
+        query: User's question
+        context: Document context (text)
+        images: List of base64-encoded image strings
+        
+    Returns:
+        HumanMessage with multimodal content
+    """
+    content = []
+    
+    # Add text content
+    text_content = f"Context:\n{context}\n\nQuestion: {query}"
+    content.append({"type": "text", "text": text_content})
+    
+    # Add images
+    for image_url in images:
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": image_url}
+        })
+    
+    return HumanMessage(content=content)
 
 
 def create_rag_chain(language_model, retriever, external_search_enabled: bool = True):
@@ -65,11 +112,32 @@ def create_rag_chain(language_model, retriever, external_search_enabled: bool = 
     return rag_chain
 
 
+def is_multimodal_model(language_model) -> bool:
+    """
+    Check if the language model supports multimodal (vision) inputs
+    
+    Args:
+        language_model: The LLM instance
+        
+    Returns:
+        True if the model supports multimodal inputs
+    """
+    # Check model name or class for multimodal capabilities
+    model_name = getattr(language_model, 'model_name', '')
+    model = getattr(language_model, 'model', '')
+    
+    multimodal_keywords = ['gpt-4o', 'gpt-4.1', 'claude-3', 'claude3', 'sonnet', 'vision']
+    name_to_check = f"{model_name} {model}".lower()
+    
+    return any(keyword in name_to_check for keyword in multimodal_keywords)
+
+
 def generate_enhanced_answer(user_query: str, rag_chain, language_model, 
                             retriever, external_search_enabled: bool = True,
                             external_search_available: bool = True) -> Tuple[str, List[Dict[str, Any]]]:
     """
     Generate answer using RAG chain with optional external search fallback
+    Supports multimodal inputs (images) for vision-capable models
     
     Args:
         user_query: User's question
@@ -95,6 +163,16 @@ def generate_enhanced_answer(user_query: str, rag_chain, language_model,
         document_context, sources = format_docs_with_metadata(docs)
         logger.info(f"Retrieved {len(docs)} documents, created {len(sources)} source entries")
         
+        # Check for multimodal content (images)
+        images = extract_images_from_docs(sources)
+        has_multimodal_content = len(images) > 0
+        model_is_multimodal = is_multimodal_model(language_model)
+        
+        if has_multimodal_content and model_is_multimodal:
+            logger.info(f"Multimodal content detected: {len(images)} images, using vision-capable model")
+        elif has_multimodal_content and not model_is_multimodal:
+            logger.warning(f"Images detected but model does not support multimodal inputs")
+        
         # Step 2: Create prompt based on external search setting
         if external_search_enabled:
             prompt = ChatPromptTemplate.from_template(PROMPT_TEMPLATE)
@@ -103,17 +181,43 @@ def generate_enhanced_answer(user_query: str, rag_chain, language_model,
         
         # Step 3: Create and invoke the chain
         logger.debug("Step 3: Creating and invoking initial chain")
-        initial_chain = (
-            {
-                "document_context": RunnableLambda(lambda _: document_context),
-                "user_query": RunnablePassthrough()
-            }
-            | prompt
-            | language_model
-            | StrOutputParser()
-        )
         
-        initial_response = initial_chain.invoke(user_query)
+        # Handle multimodal inputs for vision-capable models
+        if has_multimodal_content and model_is_multimodal:
+            # Create multimodal message for vision-capable models
+            multimodal_message = create_multimodal_message(user_query, document_context, images)
+            
+            # Invoke model directly with multimodal message
+            try:
+                response = language_model.invoke([multimodal_message])
+                initial_response = response.content if hasattr(response, 'content') else str(response)
+            except Exception as e:
+                logger.warning(f"Multimodal invocation failed, falling back to text-only: {e}")
+                # Fall back to text-only approach
+                initial_chain = (
+                    {
+                        "document_context": RunnableLambda(lambda _: document_context),
+                        "user_query": RunnablePassthrough()
+                    }
+                    | prompt
+                    | language_model
+                    | StrOutputParser()
+                )
+                initial_response = initial_chain.invoke(user_query)
+        else:
+            # Standard text-only chain
+            initial_chain = (
+                {
+                    "document_context": RunnableLambda(lambda _: document_context),
+                    "user_query": RunnablePassthrough()
+                }
+                | prompt
+                | language_model
+                | StrOutputParser()
+            )
+            
+            initial_response = initial_chain.invoke(user_query)
+        
         logger.debug(f"Initial response length: {len(initial_response)} characters")
         
         # Step 4: Check if external search is needed and enabled

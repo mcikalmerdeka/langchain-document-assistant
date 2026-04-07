@@ -28,7 +28,7 @@ Experience the power of AI-driven document analysis instantly! No setup required
 
 - **Multiple LLM Support**: Integrates with GPT-4o, GPT-4.1, Claude Sonnet 4, and DeepSeek-R1 models
 - **Multi-Format Document Processing**: Efficiently processes PDF, Word (DOCX/DOC), and Image files, extracting and indexing their content
-- **OCR Support**: Extracts text from images using Tesseract OCR technology
+- **Multimodal Image Support**: Images are processed directly by AI vision models (GPT-4o, Claude) - no OCR needed!
 - **Semantic Search**: Uses vector embeddings to find the most relevant information from your documents
 - **🔍 External Search Integration**: Automatically searches external sources when document context is insufficient
 - **📚 Source Citations**: View source metadata (filename, page numbers, chunk info) for every AI response
@@ -55,7 +55,7 @@ Experience the power of AI-driven document analysis instantly! No setup required
 - Handles multiple document formats:
   - **PDF**: `PyMuPDFLoader` (cloud models) and `PDFPlumberLoader` (DeepSeek version)
   - **Word (DOCX/DOC)**: `python-docx` library for text extraction
-  - **Images (PNG, JPG, JPEG, GIF, BMP, TIFF, WEBP)**: `Tesseract OCR` for text extraction
+  - **Images (PNG, JPG, JPEG, GIF, BMP, TIFF, WEBP)**: Base64 encoding for direct processing by multimodal AI models
 - Includes chat history management for continuous conversations
 
 ## 📚 Source Citations & Metadata Tracking
@@ -219,16 +219,11 @@ sequenceDiagram
   
   # Multi-format document support
   python-docx>=1.1.2      # For Word documents
-  Pillow>=11.0.0          # For image processing
-  pytesseract>=0.3.13     # For OCR text extraction
+  Pillow>=11.0.0          # For image processing (base64 encoding for multimodal models)
   ```
 - API keys for OpenAI and Anthropic (for cloud models)
 - **Tavily API key** (for external search functionality)
 - Ollama installation (for local models)
-- **Tesseract OCR** (for image text extraction):
-  - Windows: Download from [https://github.com/UB-Mannheim/tesseract/wiki](https://github.com/UB-Mannheim/tesseract/wiki)
-  - macOS: `brew install tesseract`
-  - Linux: `sudo apt-get install tesseract-ocr`
 
 ## 🔧 Setup
 
@@ -333,7 +328,7 @@ streamlit run src/app_inmemory.py
 |--------|------------|-------------|
 | **PDF** | `.pdf` | Full document support with page-by-page processing |
 | **Word** | `.docx`, `.doc` | Microsoft Word documents with text and table extraction |
-| **Images** | `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tiff`, `.webp` | OCR text extraction from images containing text |
+| **Images** | `.png`, `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tiff`, `.webp` | Direct AI vision processing - no OCR needed! |
 
 ## 🌐 Cloud Deployment
 
@@ -374,7 +369,7 @@ The application is deployed on **Streamlit Community Cloud** and accessible at:
 
 **Note:** External search will work with limited functionality without the Tavily API key. Get a free API key at [tavily.com](https://tavily.com) for full external search capability.
 
-**Note for Image Support:** For image OCR functionality, ensure Tesseract OCR is installed on your deployment platform or use the Docker deployment option.
+**Note for Image Support:** Images are processed by multimodal AI models (GPT-4o, Claude Sonnet). No additional setup required!
 
 ## 📊 Comparison of Available Models
 
