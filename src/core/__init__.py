@@ -2,6 +2,7 @@
 
 from .document_processor import (
     load_documents_from_memory,  # In-memory document loader (no disk saving)
+    load_multiple_documents_from_memory,  # Load multiple files at once
     load_documents,  # Keep for backwards compatibility
     load_pdf_documents,
     load_word_documents,
@@ -26,6 +27,7 @@ from .rag_chain import (
 
 __all__ = [
     'load_documents_from_memory',  # New in-memory loader (recommended)
+    'load_multiple_documents_from_memory',  # Load multiple files at once
     'load_documents',  # Keep for backwards compatibility
     'load_pdf_documents',
     'load_word_documents',

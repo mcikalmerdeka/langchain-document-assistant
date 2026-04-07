@@ -23,6 +23,7 @@ logger = setup_logger("docuschat_inmemory")
 # Import core functionality
 from core import (
     load_documents_from_memory,
+    load_multiple_documents_from_memory,
     chunk_documents,
     InMemoryVectorStoreWrapper,
     create_rag_chain,
@@ -95,64 +96,94 @@ except Exception as e:
     LANGUAGE_MODEL = None
     model_initialized = False
 
-# File Upload Section - Now supports PDF, Word, and Images
-uploaded_file = render_file_uploader()
+# File Upload Section - Now supports multiple PDF, Word, and Images
+uploaded_files = render_file_uploader()
 
 # Main App Logic
-if uploaded_file and model_initialized:
-    file_type = get_file_type(uploaded_file.name)
-    logger.info(f"Processing uploaded {file_type.upper()} file (InMemory): {uploaded_file.name}")
+if uploaded_files and model_initialized:
+    # Handle both single file and multiple files
+    if not isinstance(uploaded_files, list):
+        uploaded_files = [uploaded_files]
+
+    file_count = len(uploaded_files)
+    file_names = [f.name for f in uploaded_files]
+    logger.info(f"Processing {file_count} uploaded file(s) (InMemory): {', '.join(file_names)}")
+
     vector_store = st.session_state.vector_store
-    
-    # Check if document already exists before processing
-    if not vector_store.document_exists(uploaded_file.name):
-        logger.info(f"Document {uploaded_file.name} not found in InMemory store, processing...")
+
+    # Categorize files into new and existing
+    new_files = []
+    existing_files = []
+
+    for uploaded_file in uploaded_files:
+        if vector_store.document_exists(uploaded_file.name):
+            existing_files.append(uploaded_file)
+        else:
+            new_files.append(uploaded_file)
+
+    # Process new files
+    if new_files:
+        new_file_names = [f.name for f in new_files]
+        logger.info(f"Processing {len(new_files)} new file(s) (InMemory): {', '.join(new_file_names)}")
+
         try:
-            # Use in-memory document loading (no file saving to disk)
-            raw_docs = load_documents_from_memory(uploaded_file)
+            # Use in-memory document loading for multiple files
+            raw_docs = load_multiple_documents_from_memory(new_files)
             processed_chunks = chunk_documents(raw_docs)
             vector_store.add_documents(processed_chunks)
-            
-            # Create the RAG chain
-            retriever = vector_store.create_retriever(k=5)
-            rag_chain = create_rag_chain(LANGUAGE_MODEL, retriever, external_search_enabled)
-            
-            # Store in session state
-            st.session_state.retriever = retriever
-            st.session_state.rag_chain = rag_chain
-            
-            logger.info(f"Document processed successfully with {len(processed_chunks)} chunks")
-            
-            # Display success message
+
+            logger.info(f"Successfully processed {len(new_files)} new file(s) with {len(processed_chunks)} total chunks")
+
+            # Display success message for new files
             mode_info = "with External Search" if external_search_enabled else "Document Only Mode"
-            render_status_message("success", "New document processed and added to vector store! Ask your questions below", 
-                                model_name=selected_model, mode_info=mode_info)
+            if len(new_files) == 1:
+                render_status_message("success", f"New document '{new_files[0].name}' processed and added to vector store! Ask your questions below",
+                                    model_name=selected_model, mode_info=mode_info)
+            else:
+                files_list = ", ".join([f"'{name}'" for name in new_file_names])
+                render_status_message("success", f"{len(new_files)} new documents processed and added to vector store ({files_list})! Ask your questions below",
+                                    model_name=selected_model, mode_info=mode_info)
+
         except ImportError as e:
             logger.error(f"Missing dependency: {e}")
             render_status_message("error", f"Missing required package: {str(e)}")
             st.stop()
         except ValueError as e:
-            logger.error(f"Failed to process document: {e}")
-            render_status_message("error", f"Failed to process document: {str(e)}")
+            logger.error(f"Failed to process documents: {e}")
+            render_status_message("error", f"Failed to process documents: {str(e)}")
             st.stop()
         except Exception as e:
-            logger.error(f"Unexpected error processing document: {e}", exc_info=True)
-            render_status_message("error", f"Unexpected error processing document: {str(e)}")
+            logger.error(f"Unexpected error processing documents: {e}", exc_info=True)
+            render_status_message("error", f"Unexpected error processing documents: {str(e)}")
             st.stop()
-    else:
-        logger.info(f"Document {uploaded_file.name} already exists in InMemory vector store")
-        # Document already exists, just create retriever and chain
-        retriever = vector_store.create_retriever(k=5)
-        rag_chain = create_rag_chain(LANGUAGE_MODEL, retriever, external_search_enabled)
-        
-        # Store in session state
-        st.session_state.retriever = retriever
-        st.session_state.rag_chain = rag_chain
-        
-        # Display info message
+
+    # Handle existing files
+    if existing_files:
+        existing_file_names = [f.name for f in existing_files]
+        logger.info(f"Documents already exist in InMemory vector store: {', '.join(existing_file_names)}")
+
         mode_info = "with External Search" if external_search_enabled else "Document Only Mode"
-        render_status_message("info", f"Document '{uploaded_file.name}' already exists in vector store! You can ask questions about it", 
-                            model_name=selected_model, mode_info=mode_info)
+        if len(existing_files) == 1:
+            render_status_message("info", f"Document '{existing_files[0].name}' already exists in vector store! You can ask questions about it",
+                                model_name=selected_model, mode_info=mode_info)
+        else:
+            files_list = ", ".join([f"'{name}'" for name in existing_file_names])
+            render_status_message("info", f"{len(existing_files)} documents already exist in vector store ({files_list})! You can ask questions about them",
+                                model_name=selected_model, mode_info=mode_info)
+
+    # Create retriever and chain after processing (works for both new and existing files)
+    if new_files or existing_files:
+        try:
+            retriever = vector_store.create_retriever(k=5)
+            rag_chain = create_rag_chain(LANGUAGE_MODEL, retriever, external_search_enabled)
+
+            # Store in session state
+            st.session_state.retriever = retriever
+            st.session_state.rag_chain = rag_chain
+        except Exception as e:
+            logger.error(f"Failed to create RAG chain: {e}", exc_info=True)
+            render_status_message("error", f"Failed to initialize chat: {str(e)}")
+            st.stop()
 
     # Display existing chat history
     display_chat_history()
@@ -195,5 +226,5 @@ if uploaded_file and model_initialized:
         # Rerun to display the updated chat history
         st.rerun()
 
-elif uploaded_file and not model_initialized:
+elif uploaded_files and not model_initialized:
     st.warning("Please configure your API keys in the `.env` file before uploading documents.")

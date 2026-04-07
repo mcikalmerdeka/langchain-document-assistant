@@ -17,7 +17,7 @@ from langchain_ollama.llms import OllamaLLM
 from langchain_openai import OpenAIEmbeddings
 
 # Import configuration
-from config import DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP, PDF_STORAGE_PATH, setup_logger
+from config import DEFAULT_CHUNK_SIZE, DEFAULT_CHUNK_OVERLAP, PDF_STORAGE_PATH, setup_logger, ALL_SUPPORTED_EXTENSIONS
 
 # Setup application logger
 logger = setup_logger("docuschat_deepseek")
@@ -103,6 +103,15 @@ def save_uploaded_file(uploaded_file):
     return file_path
 
 
+def save_multiple_uploaded_files(uploaded_files):
+    """Save multiple uploaded files and return their paths"""
+    saved_paths = []
+    for uploaded_file in uploaded_files:
+        file_path = save_uploaded_file(uploaded_file)
+        saved_paths.append(file_path)
+    return saved_paths
+
+
 def extract_pdf_metadata(file_path: str) -> dict:
     """Extract PDF file metadata"""
     try:
@@ -157,34 +166,61 @@ render_deepseek_flow_expander()
 render_clear_chat_button()
 external_search_enabled = render_external_search_toggle(EXTERNAL_SEARCH_AVAILABLE)
 
-# File Upload Section
-uploaded_pdf = render_file_uploader()
+# File Upload Section - Now supports multiple files
+uploaded_files = render_file_uploader()
 
 # Main App Logic
-if uploaded_pdf:
-    logger.info(f"Processing uploaded PDF (DeepSeek): {uploaded_pdf.name}")
-    saved_path = save_uploaded_file(uploaded_pdf)
+if uploaded_files:
+    # Handle both single file and multiple files
+    if not isinstance(uploaded_files, list):
+        uploaded_files = [uploaded_files]
+
+    file_names = [f.name for f in uploaded_files]
+    logger.info(f"Processing {len(uploaded_files)} uploaded file(s) (DeepSeek): {', '.join(file_names)}")
+
     vector_store = st.session_state.vector_store
-    
-    # Always process (no duplicate check for InMemory store in DeepSeek version)
-    raw_docs = load_pdf_documents(saved_path)
-    processed_chunks = chunk_documents(raw_docs)
-    vector_store.add_documents(processed_chunks)
-    
-    logger.info(f"Document processed successfully (DeepSeek) with {len(processed_chunks)} chunks")
-    
-    # Create the RAG chain
-    retriever = vector_store.as_retriever(search_kwargs={"k": 5})
-    rag_chain = create_rag_chain(LANGUAGE_MODEL, retriever, external_search_enabled)
-    
-    # Store in session state
-    st.session_state.retriever = retriever
-    st.session_state.rag_chain = rag_chain
-    
-    # Display success message
-    mode_info = "with External Search" if external_search_enabled else "Document Only Mode"
-    render_status_message("success", "Document processed successfully! Ask your questions below", 
-                        model_name="DeepSeek R1", mode_info=mode_info)
+
+    # Save all uploaded files
+    saved_paths = save_multiple_uploaded_files(uploaded_files)
+    logger.info(f"Saved {len(saved_paths)} file(s) for processing")
+
+    # Process all files
+    all_raw_docs = []
+    for saved_path in saved_paths:
+        try:
+            raw_docs = load_pdf_documents(saved_path)
+            all_raw_docs.extend(raw_docs)
+            logger.info(f"Loaded {len(raw_docs)} pages from {saved_path}")
+        except Exception as e:
+            logger.error(f"Failed to load {saved_path}: {e}")
+            st.warning(f"Failed to process '{os.path.basename(saved_path)}': {str(e)}")
+
+    if all_raw_docs:
+        processed_chunks = chunk_documents(all_raw_docs)
+        vector_store.add_documents(processed_chunks)
+
+        logger.info(f"Successfully processed {len(uploaded_files)} file(s) (DeepSeek) with {len(processed_chunks)} total chunks")
+
+        # Create the RAG chain
+        retriever = vector_store.as_retriever(search_kwargs={"k": 5})
+        rag_chain = create_rag_chain(LANGUAGE_MODEL, retriever, external_search_enabled)
+
+        # Store in session state
+        st.session_state.retriever = retriever
+        st.session_state.rag_chain = rag_chain
+
+        # Display success message
+        mode_info = "with External Search" if external_search_enabled else "Document Only Mode"
+        if len(uploaded_files) == 1:
+            render_status_message("success", f"Document '{uploaded_files[0].name}' processed successfully! Ask your questions below",
+                                model_name="DeepSeek R1", mode_info=mode_info)
+        else:
+            files_list = ", ".join([f"'{name}'" for name in file_names])
+            render_status_message("success", f"{len(uploaded_files)} documents processed successfully ({files_list})! Ask your questions below",
+                                model_name="DeepSeek R1", mode_info=mode_info)
+    else:
+        logger.error("No documents were loaded successfully")
+        render_status_message("error", "Failed to process any documents. Please check the file formats.")
 
     # Display existing chat history
     display_chat_history()

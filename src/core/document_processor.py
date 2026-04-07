@@ -306,20 +306,20 @@ def load_image_from_memory(uploaded_file) -> List[Document]:
 def load_documents_from_memory(uploaded_file) -> List[Document]:
     """
     Load documents from various file formats (PDF, Word, Image) directly from memory
-    
+
     Args:
         uploaded_file: Streamlit uploaded file object with getbuffer() method
-        
+
     Returns:
         List of loaded documents with metadata
-        
+
     Raises:
         ValueError: If file type is not supported or content cannot be loaded
     """
     file_type = get_file_type(uploaded_file.name)
-    
+
     logger.info(f"Loading document of type '{file_type}' from memory: {uploaded_file.name}")
-    
+
     if file_type == "pdf":
         return load_pdf_from_memory(uploaded_file)
     elif file_type == "word":
@@ -333,6 +333,51 @@ def load_documents_from_memory(uploaded_file) -> List[Document]:
             f"Unsupported file type: '.{ext}'. "
             f"Supported formats: PDF, Word (DOCX/DOC), Images (PNG, JPG, JPEG, GIF, BMP, TIFF, WEBP)"
         )
+
+
+def load_multiple_documents_from_memory(uploaded_files) -> List[Document]:
+    """
+    Load multiple documents from various file formats (PDF, Word, Image) directly from memory
+
+    Args:
+        uploaded_files: List of Streamlit uploaded file objects
+
+    Returns:
+        List of loaded documents with metadata from all files
+
+    Raises:
+        ValueError: If no files are provided or if any file fails to load
+    """
+    if not uploaded_files:
+        logger.error("No files provided to load")
+        raise ValueError("No files provided to load")
+
+    all_documents = []
+    errors = []
+
+    logger.info(f"Loading {len(uploaded_files)} documents from memory")
+
+    for uploaded_file in uploaded_files:
+        try:
+            docs = load_documents_from_memory(uploaded_file)
+            all_documents.extend(docs)
+            logger.info(f"Successfully loaded {len(docs)} document chunks from {uploaded_file.name}")
+        except Exception as e:
+            error_msg = f"Failed to load '{uploaded_file.name}': {str(e)}"
+            logger.error(error_msg)
+            errors.append(error_msg)
+
+    if errors:
+        error_summary = "\n".join(errors)
+        if not all_documents:
+            # No documents were loaded successfully
+            raise ValueError(f"Failed to load all documents:\n{error_summary}")
+        else:
+            # Some documents were loaded, but show warning
+            logger.warning(f"Some files failed to load:\n{error_summary}")
+
+    logger.info(f"Successfully loaded total of {len(all_documents)} document chunks from {len(uploaded_files)} files")
+    return all_documents
 
 
 def extract_file_metadata(file_path: str, file_type: str) -> Dict[str, Any]:

@@ -6,9 +6,10 @@ def render_app_info_expander():
         """
         - This app allows you to upload research documents and ask questions about their content.
         - **Supported Formats**: PDF, Word (DOCX/DOC), and Images (PNG, JPG, JPEG, GIF, BMP, TIFF, WEBP)
+        - **Multi-File Upload**: You can now upload multiple files at once! Select multiple PDFs, Word docs, and images in the file picker.
         - For images, they are processed directly by multimodal AI models (GPT-4o, Claude, etc.) - no OCR needed!
         - The AI assistant will help you find answers to your questions based on the document content.
-        - Choose an AI model from the sidebar and upload a document to get started!
+        - Choose an AI model from the sidebar and upload documents to get started!
         - **🔍 External Search Toggle**: Enable/disable external web search when document context is insufficient
             - **ON**: AI will search external sources for additional information when needed
             - **OFF**: AI will only use information from your uploaded documents
@@ -157,9 +158,9 @@ def render_clear_chat_button():
         st.session_state.chat_history = []
         st.rerun()
 
-def render_file_uploader(file_types=None, help_text="Select a document (PDF, Word, or Image) for analysis"):
+def render_file_uploader(file_types=None, help_text="Select documents (PDF, Word, or Image) for analysis. You can upload multiple files at once."):
     """Render file uploader with standard configuration supporting multiple file types
-    
+
     Args:
         file_types: List of supported file extensions (e.g., ['pdf', 'docx', 'png'])
         help_text: Help text to display
@@ -167,14 +168,14 @@ def render_file_uploader(file_types=None, help_text="Select a document (PDF, Wor
     if file_types is None:
         from config.settings import ALL_SUPPORTED_EXTENSIONS
         file_types = ALL_SUPPORTED_EXTENSIONS
-    
+
     type_list_str = "/".join(file_types[:3]).upper() + "..." if len(file_types) > 3 else "/".join(file_types).upper()
-    
+
     return st.file_uploader(
-        f"Upload Research Document ({type_list_str})",
+        f"Upload Research Documents ({type_list_str})",
         type=file_types,
         help=help_text,
-        accept_multiple_files=False
+        accept_multiple_files=True
     )
 
 def display_chat_history():
