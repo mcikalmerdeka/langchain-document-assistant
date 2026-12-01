@@ -16,3 +16,8 @@ logs/
 # Others
 secrets.toml
 other/
+
+# AXIOM
+.agents/
+.env.axiom
+opencode.json
