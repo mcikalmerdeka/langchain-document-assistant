@@ -1,7 +1,7 @@
 [project]
 name = "langchain-document-assistant"
 version = "0.1.0"
-description = "Add your description here"
+description = "DocuChat AI — document assistant with RAG, citations, and optional web fallback"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
@@ -21,3 +21,18 @@ dependencies = [
     "python-dotenv>=1.2.1",
     "streamlit>=1.52.2",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = ["reference_revamp"]

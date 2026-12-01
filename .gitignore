@@ -1,6 +1,11 @@
 # Python artifacts
 __pycache__/
 
+# Test/lint caches
+.pytest_cache/
+.ruff_cache/
+.superpowers/
+
 # Environment variables
 .env
 
@@ -17,7 +22,14 @@ logs/
 secrets.toml
 other/
 
+# Image cache
+data/images/*
+!data/images/.gitkeep
+
 # AXIOM
 .agents/
 .env.axiom
 opencode.json
+
+# Superpowers
+docs/superpowers/
